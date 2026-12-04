@@ -21,6 +21,7 @@ import {
 } from "../_shared/jobs.ts";
 import { checkBlocklist } from "../_shared/moderation.ts";
 import { planRevenueCatEvent, resolveUserId } from "../_shared/revenuecat.ts";
+import { appSecret, clearSecretCache } from "../_shared/secrets.ts";
 import type { Job } from "../_shared/types.ts";
 
 // tiny assert helpers (node:assert works offline, no registry needed)
@@ -459,4 +460,33 @@ Deno.test("RevenueCat: event → actions", () => {
 
   const sandbox = planRevenueCatEvent({ ...base, environment: "SANDBOX", type: "RENEWAL" }, sub, false);
   assertEquals(sandbox.outcome, "sandbox_ignored");
+});
+
+// ---------------------------------------------------------------- secrets --
+
+Deno.test("appSecret: env wins, then Vault lookup (cached), else a clear error", async () => {
+  clearSecretCache();
+  let lookups = 0;
+  const vault = (value: string | null) => () => {
+    lookups++;
+    return Promise.resolve(value);
+  };
+
+  Deno.env.set("CRON_SECRET", "from-env");
+  assertEquals(await appSecret("CRON_SECRET", vault("from-vault")), "from-env");
+  assertEquals(lookups, 0);
+  Deno.env.delete("CRON_SECRET");
+
+  assertEquals(await appSecret("CRON_SECRET", vault("from-vault")), "from-vault");
+  assertEquals(await appSecret("CRON_SECRET", vault("changed")), "from-vault"); // cached
+  assertEquals(lookups, 1);
+
+  let message = "";
+  try {
+    await appSecret("WEBHOOK_SECRET", vault(null));
+  } catch (err) {
+    message = (err as Error).message;
+  }
+  assert(message.includes("WEBHOOK_SECRET is not configured"), message);
+  clearSecretCache();
 });

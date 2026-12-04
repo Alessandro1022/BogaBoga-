@@ -286,6 +286,23 @@ select t.assert((select secret from vault.secrets where name = 'cron_secret') = 
 select t.expect_error($$ select public.configure_reconciler('not a url', repeat('a', 64)) $$, 'invalid_project_url');
 select t.expect_error($$ select public.configure_reconciler('https://x.supabase.co', 'short') $$, 'cron_secret_too_short');
 
+-- ============================================== app secrets (Vault) ========
+delete from vault.secrets;
+do $$
+declare r jsonb;
+begin
+  r := public.ensure_app_secrets('https://abcdefghijklmnopqrst.supabase.co');
+  perform t.assert(jsonb_array_length(r -> 'created') = 3, 'creates 3 secrets on first run: ' || r::text);
+  perform t.assert(length(public.app_secret('CRON_SECRET')) = 64, 'cron secret is 64 hex chars');
+  perform t.assert(public.app_secret('WEBHOOK_SECRET') <> public.app_secret('CRON_SECRET'), 'secrets differ');
+  perform t.assert(public.app_secret('project_url') is null, 'app_secret only exposes the allow-listed names');
+
+  r := public.ensure_app_secrets('https://abcdefghijklmnopqrst.supabase.co');
+  perform t.assert(jsonb_array_length(r -> 'created') = 0, 'second run creates nothing');
+  perform t.assert((select count(*) from vault.secrets) = 4, 'project_url + 3 secrets');
+end $$;
+select t.expect_error($$ select public.ensure_app_secrets('nope') $$, 'invalid_project_url');
+
 -- ============================================== global invariant ===========
 select t.assert(
   not exists (
@@ -311,6 +328,9 @@ select t.expect_error($$ select public.grant_credits(t.a(), 1000, 'purchase', 'h
 select t.expect_error($$ select public.apply_credit_delta(t.a(), 1000, 'purchase') $$, 'permission denied');
 select t.expect_error($$ select * from public.app_config $$, 'permission denied');
 select t.expect_error($$ select public.configure_reconciler('https://x.supabase.co', repeat('a', 64)) $$, 'permission denied');
+select t.expect_error($$ select public.app_secret('CRON_SECRET') $$, 'permission denied');
+select t.expect_error($$ select public.ensure_app_secrets('https://x.supabase.co') $$, 'permission denied');
+select t.expect_error($$ truncate public.jobs $$, 'permission denied');
 
 -- storage policies
 insert into storage.objects (bucket_id, name) values ('inputs', '11111111-1111-1111-1111-111111111111/ok.jpg');

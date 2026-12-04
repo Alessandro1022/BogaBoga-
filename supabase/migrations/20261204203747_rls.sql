@@ -51,3 +51,7 @@ revoke insert, update, delete on public.profiles, public.credit_ledger,
 revoke insert, update on public.jobs from anon, authenticated;
 revoke delete on public.jobs from anon;
 revoke select on public.app_config, public.revenuecat_events from anon, authenticated;
+-- TRUNCATE bypasses RLS – the API roles never need it
+revoke truncate on public.profiles, public.credit_ledger, public.app_config, public.revenuecat_events,
+  public.presets, public.products, public.jobs
+  from anon, authenticated;

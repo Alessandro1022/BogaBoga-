@@ -12,6 +12,7 @@ import { finalizeJob, type FinalizeResult } from "../_shared/finalize.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import { errorMessage, handler, HttpError, json } from "../_shared/http.ts";
 import { log } from "../_shared/log.ts";
+import { appSecret } from "../_shared/secrets.ts";
 import type { Job } from "../_shared/types.ts";
 
 const TIME_BUDGET_MS = 45_000;
@@ -19,7 +20,7 @@ const CONCURRENCY = 4;
 
 Deno.serve(handler("reconcile-jobs", async (req) => {
   const provided = req.headers.get("x-cron-secret") ?? "";
-  if (!provided || !timingSafeEqual(provided, config.cronSecret)) {
+  if (!provided || !timingSafeEqual(provided, await appSecret("CRON_SECRET"))) {
     throw new HttpError(401, "unauthorized");
   }
 
@@ -46,27 +47,30 @@ Deno.serve(handler("reconcile-jobs", async (req) => {
     bump(failed ? "pending_failed" : "pending_skipped");
   }
 
-  const fal = createFalClient(config.falKey);
   const running = due.filter((j) => j.status === "running");
-  const queue = [...running];
+  if (running.length > 0) {
+    // only needs the fal key when there is actually something to check
+    const fal = createFalClient(config.falKey);
+    const queue = [...running];
 
-  const worker = async () => {
-    while (queue.length > 0 && Date.now() - started < TIME_BUDGET_MS) {
-      const job = queue.shift()!;
-      let result: FinalizeResult;
-      try {
-        result = await finalizeJob(
-          { rpc, fal, uploadVideo, jobTimeoutMs, maxAttempts: config.maxFinalizeAttempts },
-          job.id,
-        );
-      } catch (err) {
-        log.error("reconcile.finalize_crash", { job_id: job.id, error: errorMessage(err) });
-        result = "retry";
+    const worker = async () => {
+      while (queue.length > 0 && Date.now() - started < TIME_BUDGET_MS) {
+        const job = queue.shift()!;
+        let result: FinalizeResult;
+        try {
+          result = await finalizeJob(
+            { rpc, fal, uploadVideo, jobTimeoutMs, maxAttempts: config.maxFinalizeAttempts },
+            job.id,
+          );
+        } catch (err) {
+          log.error("reconcile.finalize_crash", { job_id: job.id, error: errorMessage(err) });
+          result = "retry";
+        }
+        bump(result);
       }
-      bump(result);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, running.length) }, worker));
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, running.length) }, worker));
+  }
 
   // ---------------------------------------------------------- purge -------
   if (Date.now() - started < TIME_BUDGET_MS) {

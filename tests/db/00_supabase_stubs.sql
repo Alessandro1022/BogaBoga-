@@ -85,3 +85,5 @@ create function vault.update_secret(secret_id uuid, new_secret text default null
 language sql as $$
   update vault.secrets set secret = coalesce(new_secret, secret) where id = secret_id
 $$;
+create view vault.decrypted_secrets as
+  select id, name, secret as decrypted_secret from vault.secrets;

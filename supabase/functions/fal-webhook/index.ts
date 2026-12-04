@@ -12,6 +12,7 @@ import { finalizeJob, type KnownOutcome } from "../_shared/finalize.ts";
 import { handler, json, runInBackground } from "../_shared/http.ts";
 import { UUID_RE, verifyJobToken } from "../_shared/jobs.ts";
 import { log } from "../_shared/log.ts";
+import { appSecret } from "../_shared/secrets.ts";
 import type { Job } from "../_shared/types.ts";
 
 Deno.serve(handler("fal-webhook", async (req) => {
@@ -19,7 +20,7 @@ Deno.serve(handler("fal-webhook", async (req) => {
   const jobId = url.searchParams.get("job_id") ?? "";
   const token = url.searchParams.get("token") ?? "";
 
-  if (!UUID_RE.test(jobId) || !token || !(await verifyJobToken(config.webhookSecret, jobId, token))) {
+  if (!UUID_RE.test(jobId) || !token || !(await verifyJobToken(await appSecret("WEBHOOK_SECRET"), jobId, token))) {
     log.warn("fal_webhook.bad_token", { job_id: jobId });
     return json(401, { error: "unauthorized" });
   }

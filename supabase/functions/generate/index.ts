@@ -12,6 +12,7 @@ import { errorMessage, handler, HttpError, json, readJson } from "../_shared/htt
 import { buildFalInput, mapCreateJobError, parseGenerateRequest, webhookUrlFor } from "../_shared/jobs.ts";
 import { log } from "../_shared/log.ts";
 import { moderateImage, moderateText } from "../_shared/moderation.ts";
+import { appSecret } from "../_shared/secrets.ts";
 import { type CreateJobResult, toPublicJob } from "../_shared/types.ts";
 
 Deno.serve(handler("generate", async (req) => {
@@ -60,7 +61,7 @@ Deno.serve(handler("generate", async (req) => {
   // --- submit to fal ---------------------------------------------------------
   try {
     const fal = createFalClient(config.falKey);
-    const webhookUrl = await webhookUrlFor(config.publicFunctionsUrl, config.webhookSecret, job.id);
+    const webhookUrl = await webhookUrlFor(config.publicFunctionsUrl, await appSecret("WEBHOOK_SECRET"), job.id);
     const submission = await fal.submit(job.model, buildFalInput(job, imageUrl), webhookUrl);
 
     await rpc<boolean>("mark_job_submitted", {

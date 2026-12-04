@@ -47,18 +47,6 @@ export const config = {
   get falKey() {
     return required("FAL_KEY");
   },
-  /** Random secret used to sign webhook URLs (openssl rand -hex 32) */
-  get webhookSecret() {
-    return required("WEBHOOK_SECRET");
-  },
-  /** Shared secret between pg_cron and reconcile-jobs */
-  get cronSecret() {
-    return required("CRON_SECRET");
-  },
-  /** Value you put in RevenueCat → Integrations → Webhooks → Authorization header */
-  get revenuecatWebhookAuth() {
-    return required("REVENUECAT_WEBHOOK_AUTH");
-  },
   /** Optional: RevenueCat secret API key (sk_...) to delete customers on account deletion */
   get revenuecatSecretApiKey() {
     return optional("REVENUECAT_SECRET_API_KEY");

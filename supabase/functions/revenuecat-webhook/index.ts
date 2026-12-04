@@ -8,16 +8,17 @@ import { adminClient, rpc } from "../_shared/db.ts";
 import { config } from "../_shared/env.ts";
 import { errorMessage, handler, HttpError, json, readJson } from "../_shared/http.ts";
 import { log } from "../_shared/log.ts";
+import { appSecret } from "../_shared/secrets.ts";
 import { type CreditProduct, planRevenueCatEvent, type RcEvent, resolveUserId } from "../_shared/revenuecat.ts";
 
-function authorized(header: string | null): boolean {
+async function authorized(header: string | null): Promise<boolean> {
   if (!header) return false;
-  const secret = config.revenuecatWebhookAuth;
+  const secret = await appSecret("REVENUECAT_WEBHOOK_AUTH");
   return timingSafeEqual(header, secret) || timingSafeEqual(header, `Bearer ${secret}`);
 }
 
 Deno.serve(handler("revenuecat-webhook", async (req) => {
-  if (!authorized(req.headers.get("authorization"))) throw new HttpError(401, "unauthorized");
+  if (!(await authorized(req.headers.get("authorization")))) throw new HttpError(401, "unauthorized");
 
   const body = await readJson<{ event?: RcEvent }>(req);
   const event = body.event;
