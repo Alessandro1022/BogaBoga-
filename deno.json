@@ -1,0 +1,13 @@
+{
+  "fmt": {
+    "lineWidth": 120,
+    "include": ["supabase/functions/"]
+  },
+  "lint": {
+    "include": ["supabase/functions/"]
+  },
+  "tasks": {
+    "test:functions": "deno test --allow-env --no-prompt supabase/functions/_tests/",
+    "check:functions": "deno check supabase/functions/*/index.ts supabase/functions/_tests/*.ts"
+  }
+}

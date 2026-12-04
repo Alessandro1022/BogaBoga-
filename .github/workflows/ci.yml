@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  database:
+    name: Database (migrations + logic tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pg
+        ports: ["54329:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-db.sh
+        env:
+          DATABASE_URL: postgres://postgres:pg@localhost:54329/postgres
+
+  functions:
+    name: Edge Functions (fmt, lint, types, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno fmt --check
+      - run: deno lint
+      - run: deno task check:functions
+      - run: deno task test:functions
+
+  app:
+    name: App (types + lint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+
+  web:
+    name: Web build (export + browser smoke test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+        working-directory: app
+      - run: npx expo export --platform web
+        working-directory: app
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://demo.supabase.co
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: demo-publishable-key
+          EXPO_PUBLIC_TERMS_URL: https://example.com/terms
+          EXPO_PUBLIC_PRIVACY_URL: https://example.com/privacy
+      - run: pip install playwright==1.63.0 pillow
+      - run: python3 -I tests/web/smoke.py app/dist /tmp/smoke-screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-screenshots
+          path: /tmp/smoke-screens/*.png
+

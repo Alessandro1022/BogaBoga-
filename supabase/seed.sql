@@ -1,0 +1,3 @@
+-- Local development seed (runs on `supabase db reset` only).
+-- The preset/product catalogue lives in migrations/…_catalog.sql so it also
+-- reaches production via `supabase db push`.
