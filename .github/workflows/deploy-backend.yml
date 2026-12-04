@@ -99,19 +99,19 @@ jobs:
             echo "::warning::pg_cron job not found. Enable pg_cron + pg_net under Database → Extensions, then re-run this workflow. Response: $jobs"
           fi
 
-      - name: Email login with a 6-digit code
+      - name: Auth email templates
         run: |
-          template='<h2>Your login code</h2><p>Enter this code in the app:</p><p style="font-size:32px;font-weight:700;letter-spacing:8px">{{ .Token }}</p><p>The code expires in one hour. If you did not ask for it, you can ignore this email.</p>'
+          template='<h2>Confirm your email</h2><p><a href="{{ .ConfirmationURL }}">Confirm and log in</a></p><p>The link expires in one hour. If you did not ask for it, you can ignore this email.</p>'
           body=$(jq -n --arg t "$template" '{
-            mailer_subjects_magic_link: "Your login code",
+            mailer_subjects_magic_link: "Your login link",
             mailer_templates_magic_link_content: $t,
-            mailer_subjects_confirmation: "Your login code",
+            mailer_subjects_confirmation: "Confirm your email",
             mailer_templates_confirmation_content: $t
           }')
           curl -sS --fail-with-body -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
             -d "$body" > /dev/null
-          echo "Auth email templates now contain the login code"
+          echo "Auth email templates updated"
 
       - name: Summary
         run: |

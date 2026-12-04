@@ -28,7 +28,7 @@ Backenden kör i Supabase-projektet **videoapp** (`betyzlxdgriblmxadmxc`, Stockh
 
 **Kvar för att kunna testa:**
 1. **FAL_KEY:** Supabase → Edge Functions → Secrets → lägg till `FAL_KEY`.
-2. **Inloggningskod i mejlet:** Authentication → Emails → Templates. Lägg till `{{ .Token }}` i både *Confirm signup* och *Magic link*.
+2. **Inloggning utan mejl (för test):** Authentication → Sign In / Providers → Email → stäng av **Confirm email**. Då loggar man in direkt med e-post + lösenord. Slå på det igen (med egen SMTP, t.ex. Resend) innan riktiga användare släpps in.
 3. **Vercel:** importera repot och lägg in de två `EXPO_PUBLIC_*`-variablerna (steg 5 nedan).
 
 Stegen nedan behövs bara om du sätter upp ett nytt Supabase-projekt.
@@ -78,7 +78,7 @@ Den kan köras om när som helst.
 3. Klicka **Deploy**.
 
 ### 6. Testa
-1. Öppna Vercel-länken och logga in med **samma e-post som ditt Supabase-konto**. Supabase inbyggda mejltjänst skickar bara till medlemmar i projektets team, och max 2 mejl i timmen. För riktiga användare behövs egen SMTP (t.ex. Resend).
+1. Öppna Vercel-länken, tryck **Create one** och skapa ett konto med e-post + lösenord. Med *Confirm email* avstängt skickas inget mejl. Är det påslaget behövs egen SMTP (t.ex. Resend), eftersom Supabase inbyggda mejltjänst bara skickar till projektets team och max 2 mejl i timmen.
 2. Välj **Cinematic Shot**, skriv en prompt och tryck **Generate**. Efter 1–3 minuter dyker klippet upp och kan spelas.
 3. Du får 10 credits vid start. Fler credits för test lägger du in i **SQL Editor**:
    ```sql

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,13 +18,19 @@ import { Colors, Radius, Spacing } from '@/constants/theme';
 import { env } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
 
+type Mode = 'signin' | 'signup';
+
+const MIN_PASSWORD = 8;
+
 export default function LoginScreen() {
   const [appleAvailable, setAppleAvailable] = useState(false);
+  const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
-  const [busy, setBusy] = useState<'apple' | 'send' | 'verify' | null>(null);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState<'apple' | 'email' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
 
   useEffect(() => {
     if (Platform.OS === 'ios') {
@@ -57,17 +64,33 @@ export default function LoginScreen() {
     }
   };
 
-  const sendCode = async () => {
+  const submit = async () => {
     setError(null);
-    setBusy('send');
+    setInfo(null);
+    setBusy('email');
+    const cleanEmail = email.trim().toLowerCase();
     try {
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email: email.trim().toLowerCase(),
-        // on web, the link in the email (if the template has one) brings you back here signed in
-        options: { shouldCreateUser: true, emailRedirectTo: webOrigin() },
+      if (mode === 'signin') {
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+        if (signInError) throw signInError;
+        return; // the auth listener takes over
+      }
+
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: { emailRedirectTo: webOrigin() },
       });
-      if (otpError) throw otpError;
-      setCodeSent(true);
+      if (signUpError) throw signUpError;
+      if (data.session) return; // signed in straight away
+
+      // No session: either the email already has an account, or email confirmation is switched on.
+      if (data.user && (data.user.identities?.length ?? 0) === 0) {
+        setError('An account with this email already exists – log in instead.');
+      } else {
+        setInfo('Account created. Open the confirmation link we emailed you, then log in.');
+      }
+      setMode('signin');
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -75,24 +98,14 @@ export default function LoginScreen() {
     }
   };
 
-  const verifyCode = async () => {
+  const switchMode = () => {
+    setMode((m) => (m === 'signin' ? 'signup' : 'signin'));
     setError(null);
-    setBusy('verify');
-    try {
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        email: email.trim().toLowerCase(),
-        token: code.trim(),
-        type: 'email',
-      });
-      if (verifyError) throw verifyError;
-    } catch (err) {
-      setError(messageOf(err));
-    } finally {
-      setBusy(null);
-    }
+    setInfo(null);
   };
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const passwordValid = mode === 'signin' ? password.length > 0 : password.length >= MIN_PASSWORD;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -107,29 +120,25 @@ export default function LoginScreen() {
           </View>
 
           {appleAvailable && (
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-              cornerRadius={Radius.md}
-              style={styles.appleButton}
-              onPress={signInWithApple}
-            />
-          )}
-
-          {appleAvailable && (
-            <View style={styles.divider}>
-              <View style={styles.line} />
-              <Text style={styles.dividerText}>or use email</Text>
-              <View style={styles.line} />
-            </View>
+            <>
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                cornerRadius={Radius.md}
+                style={styles.appleButton}
+                onPress={signInWithApple}
+              />
+              <View style={styles.divider}>
+                <View style={styles.line} />
+                <Text style={styles.dividerText}>or use email</Text>
+                <View style={styles.line} />
+              </View>
+            </>
           )}
 
           <TextInput
             value={email}
-            onChangeText={(v) => {
-              setEmail(v);
-              if (codeSent) setCodeSent(false);
-            }}
+            onChangeText={setEmail}
             placeholder="you@example.com"
             placeholderTextColor={Colors.textMuted}
             autoCapitalize="none"
@@ -139,29 +148,45 @@ export default function LoginScreen() {
             style={styles.input}
           />
 
-          {codeSent ? (
-            <>
-              <Text style={styles.hint}>
-                We sent an email to {email.trim()}. Enter the 6-digit code from it – or open the link in the email
-                on this device.
-              </Text>
-              <TextInput
-                value={code}
-                onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 8))}
-                placeholder="6-digit code"
-                placeholderTextColor={Colors.textMuted}
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                autoComplete="one-time-code"
-                style={[styles.input, styles.codeInput]}
-              />
-              <Button title="Sign in" onPress={verifyCode} loading={busy === 'verify'} disabled={code.length < 6} />
-              <Button title="Send a new code" variant="ghost" onPress={sendCode} disabled={busy !== null} />
-            </>
-          ) : (
-            <Button title="Email me a code" onPress={sendCode} loading={busy === 'send'} disabled={!emailValid} />
-          )}
+          <View style={styles.passwordRow}>
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              placeholder={mode === 'signup' ? `Password (min ${MIN_PASSWORD} characters)` : 'Password'}
+              placeholderTextColor={Colors.textMuted}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              textContentType={mode === 'signup' ? 'newPassword' : 'password'}
+              onSubmitEditing={() => {
+                if (emailValid && passwordValid) void submit();
+              }}
+              style={[styles.input, styles.passwordInput]}
+            />
+            <Pressable
+              onPress={() => setShowPassword((s) => !s)}
+              style={styles.showButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
+              <Text style={styles.showText}>{showPassword ? 'Hide' : 'Show'}</Text>
+            </Pressable>
+          </View>
 
+          <Button
+            title={mode === 'signin' ? 'Log in' : 'Create account'}
+            onPress={() => void submit()}
+            loading={busy === 'email'}
+            disabled={!emailValid || !passwordValid || busy !== null}
+          />
+
+          <Pressable onPress={switchMode} accessibilityRole="button" style={styles.switch}>
+            <Text style={styles.switchText}>
+              {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
+              <Text style={styles.switchLink}>{mode === 'signin' ? 'Create one' : 'Log in'}</Text>
+            </Text>
+          </Pressable>
+
+          {info && <Text style={styles.info}>{info}</Text>}
           {error && <Text style={styles.error}>{error}</Text>}
 
           <Text style={styles.legal}>
@@ -184,16 +209,19 @@ export default function LoginScreen() {
 function messageOf(err: unknown): string {
   const raw =
     err && typeof err === 'object' && 'message' in err && typeof err.message === 'string' ? err.message : '';
-  if (/rate limit|too many/i.test(raw)) {
-    return 'Too many emails were sent. Use the code from your latest email, or try again in a little while.';
+  if (/invalid login credentials/i.test(raw)) return 'Wrong email or password.';
+  if (/already registered|already exists/i.test(raw)) {
+    return 'An account with this email already exists – log in instead.';
   }
-  if (/expired|invalid/i.test(raw) && /otp|token|code/i.test(raw)) {
-    return 'That code is wrong or has expired. Send a new code and use the newest email.';
+  if (/email not confirmed/i.test(raw)) return 'Confirm your email first – open the link we sent you.';
+  if (/password/i.test(raw) && /(at least|weak|short|characters)/i.test(raw)) {
+    return `Choose a stronger password (at least ${MIN_PASSWORD} characters).`;
   }
+  if (/rate limit|too many/i.test(raw)) return 'Too many attempts. Wait a minute and try again.';
   return raw || 'Something went wrong. Please try again.';
 }
 
-/** Where email links should send web users back to (undefined on native). */
+/** Where confirmation links should send web users back to (undefined on native). */
 function webOrigin(): string | undefined {
   if (Platform.OS !== 'web') return undefined;
   return (globalThis as { location?: { origin?: string } }).location?.origin;
@@ -221,9 +249,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     height: 52,
   },
-  codeInput: { letterSpacing: 6, fontSize: 20, textAlign: 'center' },
+  passwordRow: { justifyContent: 'center' },
+  passwordInput: { paddingRight: 72 },
+  showButton: { position: 'absolute', right: Spacing.md, paddingHorizontal: Spacing.sm, paddingVertical: 6 },
+  showText: { color: Colors.textSecondary, fontWeight: '600' },
+  switch: { alignItems: 'center', paddingVertical: Spacing.xs },
+  switchText: { color: Colors.textSecondary, fontSize: 14 },
+  switchLink: { color: Colors.accent, fontWeight: '700' },
+  info: { color: Colors.success, textAlign: 'center' },
   error: { color: Colors.danger, textAlign: 'center' },
-  hint: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   legal: { color: Colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: Spacing.lg },
   link: { color: Colors.textSecondary, textDecorationLine: 'underline' },
 });

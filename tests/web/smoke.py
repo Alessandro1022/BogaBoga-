@@ -178,7 +178,18 @@ with sync_playwright() as pw:
     # 1. signed out → login
     page.goto(BASE + "/")
     page.get_by_text("Turn photos into cinematic videos").wait_for(timeout=20000)
-    check("login screen renders", page.get_by_text("Email me a code").is_visible())
+    check("login screen renders", page.get_by_placeholder("Password").is_visible()
+          and page.get_by_text("Create one").is_visible())
+
+    # create-account mode needs a long enough password before the button enables
+    page.get_by_text("Create one").click()
+    page.get_by_placeholder("you@example.com").fill("new@example.com")
+    page.get_by_placeholder("Password (min 8 characters)").fill("short")
+    create = page.get_by_role("button", name="Create account")
+    check("create account disabled for short password", create.is_disabled())
+    page.get_by_placeholder("Password (min 8 characters)").fill("long-enough-password")
+    check("create account enabled for valid input", create.is_enabled())
+    page.get_by_text("Log in", exact=True).last.click()
     page.screenshot(path=f"{OUT}/1-login.png")
 
     # 2. signed in → presets
