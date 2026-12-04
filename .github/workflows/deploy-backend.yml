@@ -10,7 +10,8 @@
 #      OPENAI_API_KEY             free moderation of prompts + images
 #      REVENUECAT_WEBHOOK_AUTH    once you set up purchases
 #      REVENUECAT_SECRET_API_KEY  deletes the RevenueCat customer on account deletion
-#      WEBHOOK_SECRET, CRON_SECRET  generated on every run if you don't set them
+#    WEBHOOK_SECRET / CRON_SECRET / REVENUECAT_WEBHOOK_AUTH are generated once and kept in
+#    Supabase Vault – only set them here if you want to override the Vault values.
 # 3. Actions → "Deploy backend" → Run workflow. Safe to re-run any time.
 name: Deploy backend
 
@@ -62,33 +63,25 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          gen() { openssl rand -hex 32; }
-          WEBHOOK_SECRET="${WEBHOOK_SECRET:-$(gen)}"
-          CRON_SECRET="${CRON_SECRET:-$(gen)}"
-          REVENUECAT_WEBHOOK_AUTH="${REVENUECAT_WEBHOOK_AUTH:-$(gen)}"
-          echo "::add-mask::$WEBHOOK_SECRET"
-          echo "::add-mask::$CRON_SECRET"
-          echo "::add-mask::$REVENUECAT_WEBHOOK_AUTH"
-
-          args=(
-            "FAL_KEY=$FAL_KEY"
-            "WEBHOOK_SECRET=$WEBHOOK_SECRET"
-            "CRON_SECRET=$CRON_SECRET"
-            "REVENUECAT_WEBHOOK_AUTH=$REVENUECAT_WEBHOOK_AUTH"
-          )
-          if [ -n "$OPENAI_API_KEY" ]; then args+=("OPENAI_API_KEY=$OPENAI_API_KEY"); fi
-          if [ -n "$REVENUECAT_SECRET_API_KEY" ]; then args+=("REVENUECAT_SECRET_API_KEY=$REVENUECAT_SECRET_API_KEY"); fi
+          args=("FAL_KEY=$FAL_KEY")
+          for name in OPENAI_API_KEY REVENUECAT_SECRET_API_KEY WEBHOOK_SECRET CRON_SECRET REVENUECAT_WEBHOOK_AUTH; do
+            if [ -n "${!name}" ]; then args+=("$name=${!name}"); fi
+          done
           supabase secrets set "${args[@]}" --yes
 
-          # the cron step below needs the same value
-          echo "CRON_SECRET=$CRON_SECRET" >> "$GITHUB_ENV"
+          # the cron step below needs to know about an overridden cron secret
+          if [ -n "$CRON_SECRET" ]; then echo "CRON_SECRET=$CRON_SECRET" >> "$GITHUB_ENV"; fi
 
       - name: Deploy Edge Functions
         run: supabase functions deploy --use-api --yes
 
-      - name: Point pg_cron at reconcile-jobs
+      - name: Vault secrets + point pg_cron at reconcile-jobs
         run: |
-          sql="select public.configure_reconciler('https://${PROJECT_REF}.supabase.co', '${CRON_SECRET}');"
+          # creates any missing secret once; never rotates existing ones
+          sql="select public.ensure_app_secrets('https://${PROJECT_REF}.supabase.co');"
+          if [ -n "${CRON_SECRET:-}" ]; then
+            sql="$sql select public.configure_reconciler('https://${PROJECT_REF}.supabase.co', '${CRON_SECRET}');"
+          fi
           if ! supabase db query --remote --yes "$sql" > /dev/null; then
             echo "CLI query failed – falling back to the Management API"
             curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \

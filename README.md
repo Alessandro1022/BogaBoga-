@@ -18,6 +18,21 @@ flowchart LR
   RC[RevenueCat] -- köp/förnyelse/refund --> RW[revenuecat-webhook] --> DB
 ```
 
+## Status – det här är redan gjort
+
+Backenden kör i Supabase-projektet **videoapp** (`betyzlxdgriblmxadmxc`, Stockholm):
+- 8 migrations: tabeller, credit-logik, RLS, storage, realtime, presets, produkter
+- 5 Edge Functions deployade och röktestade
+- cron anropar `reconcile-jobs` varje minut
+- interna hemligheter genererade i Vault
+
+**Kvar för att kunna testa:**
+1. **FAL_KEY:** Supabase → Edge Functions → Secrets → lägg till `FAL_KEY`.
+2. **Inloggningskod i mejlet:** Authentication → Emails → Templates. Lägg till `{{ .Token }}` i både *Confirm signup* och *Magic link*.
+3. **Vercel:** importera repot och lägg in de två `EXPO_PUBLIC_*`-variablerna (steg 5 nedan).
+
+Stegen nedan behövs bara om du sätter upp ett nytt Supabase-projekt.
+
 ---
 
 ## Snabbaste vägen: bara webbläsare (GitHub → Supabase → Vercel)
@@ -42,6 +57,8 @@ Gå till repot → **Settings → Secrets and variables → Actions → New repo
 | `SUPABASE_DB_PASSWORD` | databaslösenordet |
 | `FAL_KEY` | nyckeln från steg 2 |
 | `OPENAI_API_KEY` *(valfri)* | gratis moderering av prompter och bilder |
+
+Övriga hemligheter (webhook, cron, RevenueCat) skapas automatiskt i Supabase Vault första gången.
 
 ### 4. Deploya backenden
 Gå till **Actions → Deploy backend → Run workflow**. Det gör allt:
@@ -94,10 +111,10 @@ npm run build:prod && npm run submit                             # TestFlight
 2. Lägg in samma produkter i RevenueCat och skapa ett **Offering** (default) med tre paket.
 3. Under RevenueCat → **Integrations → Webhooks**:
    - URL: `https://<ref>.supabase.co/functions/v1/revenuecat-webhook`
-   - Authorization header: valfri lång sträng.
-4. Lägg in samma sträng som GitHub-secret `REVENUECAT_WEBHOOK_AUTH` och kör **Deploy backend** igen.
-5. Skicka ett **Test event** och kolla att det syns i tabellen `revenuecat_events`.
-6. Andra produkt-id:n eller credit-mängder ändrar du i tabellen `products`.
+   - Authorization header: värdet du får fram i **SQL Editor** med
+     `select decrypted_secret from vault.decrypted_secrets where name = 'revenuecat_webhook_auth';`
+4. Skicka ett **Test event** och kolla att det syns i tabellen `revenuecat_events`.
+5. Andra produkt-id:n eller credit-mängder ändrar du i tabellen `products`.
 
 Byt ut ikon och splash i `app/assets/`. Det som ligger där nu är Expos mallbilder.
 
