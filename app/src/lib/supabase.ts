@@ -16,7 +16,8 @@ export const supabase = createClient<Database>(
       storage: AsyncStorage,
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: false,
+      // web: pick up the session when the user arrives via the link in a login email
+      detectSessionInUrl: Platform.OS === 'web',
     },
   },
 );

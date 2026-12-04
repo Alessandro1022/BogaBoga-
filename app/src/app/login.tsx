@@ -63,7 +63,8 @@ export default function LoginScreen() {
     try {
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: email.trim().toLowerCase(),
-        options: { shouldCreateUser: true },
+        // on web, the link in the email (if the template has one) brings you back here signed in
+        options: { shouldCreateUser: true, emailRedirectTo: webOrigin() },
       });
       if (otpError) throw otpError;
       setCodeSent(true);
@@ -140,6 +141,10 @@ export default function LoginScreen() {
 
           {codeSent ? (
             <>
+              <Text style={styles.hint}>
+                We sent an email to {email.trim()}. Enter the 6-digit code from it – or open the link in the email
+                on this device.
+              </Text>
               <TextInput
                 value={code}
                 onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 8))}
@@ -177,8 +182,21 @@ export default function LoginScreen() {
 }
 
 function messageOf(err: unknown): string {
-  if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string') return err.message;
-  return 'Something went wrong. Please try again.';
+  const raw =
+    err && typeof err === 'object' && 'message' in err && typeof err.message === 'string' ? err.message : '';
+  if (/rate limit|too many/i.test(raw)) {
+    return 'Too many emails were sent. Use the code from your latest email, or try again in a little while.';
+  }
+  if (/expired|invalid/i.test(raw) && /otp|token|code/i.test(raw)) {
+    return 'That code is wrong or has expired. Send a new code and use the newest email.';
+  }
+  return raw || 'Something went wrong. Please try again.';
+}
+
+/** Where email links should send web users back to (undefined on native). */
+function webOrigin(): string | undefined {
+  if (Platform.OS !== 'web') return undefined;
+  return (globalThis as { location?: { origin?: string } }).location?.origin;
 }
 
 const styles = StyleSheet.create({
@@ -205,6 +223,7 @@ const styles = StyleSheet.create({
   },
   codeInput: { letterSpacing: 6, fontSize: 20, textAlign: 'center' },
   error: { color: Colors.danger, textAlign: 'center' },
+  hint: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   legal: { color: Colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: Spacing.lg },
   link: { color: Colors.textSecondary, textDecorationLine: 'underline' },
 });
