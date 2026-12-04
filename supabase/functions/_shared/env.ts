@@ -47,6 +47,14 @@ export const config = {
   get falKey() {
     return required("FAL_KEY");
   },
+  /** Alibaba Cloud Model Studio (DashScope) API key – for the Wan presets */
+  get dashscopeKey() {
+    return required("DASHSCOPE_API_KEY");
+  },
+  /** DashScope API base (Singapore by default – the only region with a free quota) */
+  get dashscopeBaseUrl() {
+    return (optional("DASHSCOPE_BASE_URL") ?? "https://dashscope-intl.aliyuncs.com/api/v1").replace(/\/+$/, "");
+  },
   /** Optional: RevenueCat secret API key (sk_...) to delete customers on account deletion */
   get revenuecatSecretApiKey() {
     return optional("REVENUECAT_SECRET_API_KEY");

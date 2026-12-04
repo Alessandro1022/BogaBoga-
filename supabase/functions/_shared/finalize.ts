@@ -2,7 +2,7 @@
 // storage, mark the job succeeded – or fail it (with automatic refund).
 // Called by the fal webhook (fast path) and by the reconciler (safety net).
 // A database lease guarantees the two never process the same job at once.
-import { extractVideo, type FalApi } from "./fal.ts";
+import { extractVideo, type ProviderApi } from "./fal.ts";
 import { errorMessage } from "./http.ts";
 import { videoObjectPath } from "./jobs.ts";
 import { log } from "./log.ts";
@@ -16,7 +16,8 @@ export type FinalizeResult = "succeeded" | "failed" | "waiting" | "skipped" | "r
 
 export interface FinalizeDeps {
   rpc: <T>(fn: string, args: Record<string, unknown>) => Promise<T>;
-  fal: FalApi;
+  /** client for job.provider (fal, dashscope …) */
+  clientFor: (provider: string) => ProviderApi;
   uploadVideo: (path: string, bytes: Uint8Array, contentType: string) => Promise<void>;
   fetchFn?: typeof fetch;
   now?: () => number;
@@ -55,16 +56,17 @@ export async function finalizeJob(
     let outcome = known;
 
     if (!outcome) {
+      const api = deps.clientFor(job.provider);
       if (!job.provider_status_url || !job.provider_response_url) {
         return await fail("missing_provider_urls");
       }
 
-      const status = await deps.fal.status(job.provider_status_url);
+      const status = await api.status(job.provider_status_url);
 
       if (status.status !== "COMPLETED") {
         const startedAt = Date.parse(job.submitted_at ?? job.created_at);
         if (now() - startedAt > jobTimeoutMs) {
-          await deps.fal.cancel(job.provider_cancel_url);
+          await api.cancel(job.provider_cancel_url);
           return await fail("timeout");
         }
         await release();
@@ -74,7 +76,7 @@ export async function finalizeJob(
       if (status.error) {
         outcome = { kind: "error", message: `${status.error_type ?? "error"}: ${status.error}` };
       } else {
-        const result = await deps.fal.result(job.provider_response_url);
+        const result = await api.result(job.provider_response_url);
         if (result.ok) {
           outcome = { kind: "ok", output: result.output };
         } else if (result.inProgress) {

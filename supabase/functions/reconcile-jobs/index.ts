@@ -1,17 +1,18 @@
 // POST /functions/v1/reconcile-jobs   (header x-cron-secret)
 // Runs every minute via pg_cron (see migration 005). Safety net that makes the
 // system self-healing:
-//   • running jobs whose webhook never arrived → ask fal, finish or wait
+//   • running jobs whose webhook never arrived (or providers without webhooks,
+//     like DashScope) → ask the provider, finish or wait
 //   • jobs running longer than app_config.job_timeout_minutes → cancel + refund
 //   • jobs stuck in "pending" (submit crashed) → fail + refund
 //   • input images older than app_config.input_retention_days → deleted
 import { adminClient, rpc, uploadVideo } from "../_shared/db.ts";
 import { config } from "../_shared/env.ts";
-import { createFalClient } from "../_shared/fal.ts";
 import { finalizeJob, type FinalizeResult } from "../_shared/finalize.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import { errorMessage, handler, HttpError, json } from "../_shared/http.ts";
 import { log } from "../_shared/log.ts";
+import { providerClients } from "../_shared/providers.ts";
 import { appSecret } from "../_shared/secrets.ts";
 import type { Job } from "../_shared/types.ts";
 
@@ -49,8 +50,8 @@ Deno.serve(handler("reconcile-jobs", async (req) => {
 
   const running = due.filter((j) => j.status === "running");
   if (running.length > 0) {
-    // only needs the fal key when there is actually something to check
-    const fal = createFalClient(config.falKey);
+    // provider keys are only needed for providers that actually have running jobs
+    const clientFor = providerClients();
     const queue = [...running];
 
     const worker = async () => {
@@ -59,7 +60,7 @@ Deno.serve(handler("reconcile-jobs", async (req) => {
         let result: FinalizeResult;
         try {
           result = await finalizeJob(
-            { rpc, fal, uploadVideo, jobTimeoutMs, maxAttempts: config.maxFinalizeAttempts },
+            { rpc, clientFor, uploadVideo, jobTimeoutMs, maxAttempts: config.maxFinalizeAttempts },
             job.id,
           );
         } catch (err) {

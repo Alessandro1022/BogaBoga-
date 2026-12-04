@@ -232,6 +232,17 @@ begin
   perform t.assert(r -> 'job' ->> 'prompt' = 'a quiet harbour at dawn. Cinematic, highly detailed, natural lighting, smooth camera movement.',
     'prompt normalised: ' || (r -> 'job' ->> 'prompt'));
   perform t.assert(r -> 'job' ->> 'user_prompt' = 'a quiet harbour at dawn', 'user prompt normalised');
+  -- provider is copied from the preset
+  perform t.assert(r -> 'job' ->> 'provider' = 'dashscope', 'wan preset runs on dashscope');
+  perform t.assert(r -> 'job' ->> 'model' = 'wan2.2-t2v-plus', 'wan model snapshotted');
+  perform t.assert(r -> 'job' -> 'input_params' ->> 'size' = '480*832', 'wan params snapshotted');
+end $$;
+
+do $$
+begin
+  perform t.assert((select provider from public.presets where id = 'slow-push-in') = 'fal', 'fal presets untouched');
+  perform t.assert((select provider from public.presets where id = 'bring-to-life') = 'dashscope', 'bring-to-life on dashscope');
+  perform t.expect_error($q$ update public.presets set provider = 'nope' where id = 'orbit' $q$, 'presets_provider_check');
 end $$;
 
 -- ============================================== reconciler queries =========
@@ -319,7 +330,7 @@ select t.assert((select count(*) from public.profiles) = 1, 'A sees only own pro
 select t.assert((select count(*) from public.jobs where user_id = t.b()) = 0, 'A cannot see B jobs');
 select t.assert((select count(*) from public.jobs) > 0, 'A sees own jobs');
 select t.assert((select count(*) from public.credit_ledger where user_id = t.b()) = 0, 'A cannot see B ledger');
-select t.assert((select count(*) from public.presets) = 7, 'catalogue readable');
+select t.assert((select count(*) from public.presets) = 8, 'catalogue readable');
 select t.expect_error($$ update public.profiles set credits = 999999 $$, 'permission denied');
 select t.expect_error($$ insert into public.credit_ledger (user_id, delta, balance_after, reason) values (t.a(), 5, 5, 'purchase') $$, 'permission denied');
 select t.expect_error($$ update public.jobs set status = 'succeeded' $$, 'permission denied');
@@ -372,7 +383,7 @@ end $$;
 -- anon sees the catalogue but nothing personal
 set role anon;
 select set_config('request.jwt.claims', '', false);
-select t.assert((select count(*) from public.presets) = 7, 'anon sees presets');
+select t.assert((select count(*) from public.presets) = 8, 'anon sees presets');
 select t.assert((select count(*) from public.products) = 3, 'anon sees products');
 select t.assert((select count(*) from public.jobs) = 0, 'anon sees no jobs');
 reset role;

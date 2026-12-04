@@ -9,6 +9,7 @@ import {
   timingSafeEqual,
 } from "../_shared/crypto.ts";
 import { assertFalUrl, extractVideo, type FalApi, type Jwk, verifyFalWebhook } from "../_shared/fal.ts";
+import { assertDashScopeUrl, buildDashScopeBody, createDashScopeClient } from "../_shared/dashscope.ts";
 import { type FinalizeDeps, finalizeJob } from "../_shared/finalize.ts";
 import { HttpError } from "../_shared/http.ts";
 import {
@@ -40,6 +41,15 @@ function assertThrows<E = Error>(fn: () => unknown, ErrorClass?: new (...args: a
     return err as E;
   }
   throw new Error("expected function to throw");
+}
+
+async function assertRejects(fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch {
+    return;
+  }
+  throw new Error("expected promise to reject");
 }
 
 const USER = "11111111-1111-1111-1111-111111111111";
@@ -289,7 +299,7 @@ function harness(opts: {
       calls.push({ fn, args });
       return Promise.resolve((fn === "claim_job_lease" ? job : true) as T);
     },
-    fal: {
+    clientFor: () => ({
       submit: () => Promise.reject(new Error("not used")),
       status: () => {
         falCalls.push("status");
@@ -303,7 +313,7 @@ function harness(opts: {
         falCalls.push("cancel");
         return Promise.resolve();
       },
-    },
+    }),
     uploadVideo: (path, bytes, type) => {
       uploads.push({ path, size: bytes.byteLength, type });
       return Promise.resolve();
@@ -489,4 +499,77 @@ Deno.test("appSecret: env wins, then Vault lookup (cached), else a clear error",
   }
   assert(message.includes("WEBHOOK_SECRET is not configured"), message);
   clearSecretCache();
+});
+
+// ------------------------------------------------------------- dashscope ----
+
+Deno.test("dashscope body: params → parameters, image → input", () => {
+  const job = {
+    prompt: "a cat",
+    input_params: { size: "480*832", duration: 5, prompt_extend: true },
+    image_field: "img_url",
+  };
+  const body = buildDashScopeBody("wan2.2-t2v-plus", buildFalInput(job));
+  assertEquals(body, {
+    model: "wan2.2-t2v-plus",
+    input: { prompt: "a cat" },
+    parameters: { size: "480*832", duration: 5, prompt_extend: true },
+  });
+  const i2v = buildDashScopeBody(
+    "wan2.2-i2v-flash",
+    buildFalInput({ ...job, input_params: { resolution: "480P" } }, "https://x.supabase.co/i.png"),
+  );
+  assertEquals(i2v.input, { prompt: "a cat", img_url: "https://x.supabase.co/i.png" });
+  assertEquals(i2v.parameters, { resolution: "480P" });
+});
+
+Deno.test("dashscope url guard", () => {
+  assertDashScopeUrl("https://dashscope-intl.aliyuncs.com/api/v1/tasks/abc");
+  assertThrows(() => assertDashScopeUrl("https://evil.com/api/v1/tasks/abc"));
+  assertThrows(() => assertDashScopeUrl("http://dashscope-intl.aliyuncs.com/x"));
+  assertThrows(() => assertDashScopeUrl("https://aliyuncs.com.evil.com/x"));
+});
+
+Deno.test("dashscope client: submit → status → result", async () => {
+  const seen: Array<{ url: string; init?: RequestInit }> = [];
+  let state = "RUNNING";
+  const fetchFn = ((url: string, init?: RequestInit) => {
+    seen.push({ url, init });
+    if (init?.method === "POST") {
+      return Promise.resolve(Response.json({ output: { task_id: "task-1234-abcd", task_status: "PENDING" } }));
+    }
+    const output: Record<string, unknown> = { task_id: "task-1234-abcd", task_status: state };
+    if (state === "SUCCEEDED") output.video_url = "https://dashscope-result.oss.aliyuncs.com/v.mp4";
+    if (state === "FAILED") Object.assign(output, { code: "DataInspectionFailed", message: "unsafe" });
+    return Promise.resolve(Response.json({ output, usage: { video_duration: 5 } }));
+  }) as typeof fetch;
+
+  const client = createDashScopeClient("sk-test", undefined, fetchFn);
+  const sub = await client.submit("wan2.2-t2v-plus", { prompt: "a cat", size: "480*832" }, "ignored");
+  assertEquals(sub.request_id, "task-1234-abcd");
+  assertEquals(sub.status_url, "https://dashscope-intl.aliyuncs.com/api/v1/tasks/task-1234-abcd");
+  const headers = seen[0].init?.headers as Record<string, string>;
+  assertEquals(headers["X-DashScope-Async"], "enable");
+  assertEquals(headers.Authorization, "Bearer sk-test");
+  assertEquals(
+    seen[0].url,
+    "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+  );
+
+  assertEquals((await client.status(sub.status_url)).status, "IN_PROGRESS");
+  const pending = await client.result(sub.response_url);
+  assert(!pending.ok && pending.inProgress);
+
+  state = "SUCCEEDED";
+  assertEquals(await client.status(sub.status_url), { status: "COMPLETED" });
+  const done = await client.result(sub.response_url);
+  assert(done.ok);
+  assertEquals(extractVideo(done.output)?.url, "https://dashscope-result.oss.aliyuncs.com/v.mp4");
+
+  state = "FAILED";
+  const failed = await client.status(sub.status_url);
+  assertEquals(failed.status, "COMPLETED");
+  assert(failed.error?.includes("DataInspectionFailed"));
+
+  await assertRejects(() => client.status("https://evil.com/tasks/x"));
 });

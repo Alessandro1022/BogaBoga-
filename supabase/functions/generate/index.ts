@@ -3,14 +3,14 @@
 // → 202 { job }   (poll/subscribe to the job row for progress)
 //
 // 1. auth  2. validate  3. moderate  4. create_job (charges credits atomically)
-// 5. submit to fal with a signed webhook URL  6. on submit failure → refund
+// 5. submit to the preset's provider (fal / DashScope) with a signed webhook URL  6. on submit failure → refund
 import { requireUser } from "../_shared/auth.ts";
 import { DbError, rpc, signedInputUrl } from "../_shared/db.ts";
 import { config } from "../_shared/env.ts";
-import { createFalClient } from "../_shared/fal.ts";
 import { errorMessage, handler, HttpError, json, readJson } from "../_shared/http.ts";
 import { buildFalInput, mapCreateJobError, parseGenerateRequest, webhookUrlFor } from "../_shared/jobs.ts";
 import { log } from "../_shared/log.ts";
+import { providerClients } from "../_shared/providers.ts";
 import { moderateImage, moderateText } from "../_shared/moderation.ts";
 import { appSecret } from "../_shared/secrets.ts";
 import { type CreateJobResult, toPublicJob } from "../_shared/types.ts";
@@ -58,11 +58,11 @@ Deno.serve(handler("generate", async (req) => {
     return json(200, { job: toPublicJob(job), replayed: true });
   }
 
-  // --- submit to fal ---------------------------------------------------------
+  // --- submit to the provider ---------------------------------------------------------
   try {
-    const fal = createFalClient(config.falKey);
+    const provider = providerClients()(job.provider);
     const webhookUrl = await webhookUrlFor(config.publicFunctionsUrl, await appSecret("WEBHOOK_SECRET"), job.id);
-    const submission = await fal.submit(job.model, buildFalInput(job, imageUrl), webhookUrl);
+    const submission = await provider.submit(job.model, buildFalInput(job, imageUrl), webhookUrl);
 
     await rpc<boolean>("mark_job_submitted", {
       p_job_id: job.id,
@@ -77,6 +77,7 @@ Deno.serve(handler("generate", async (req) => {
       user_id: user.id,
       preset_id: job.preset_id,
       model: job.model,
+      provider: job.provider,
       request_id: submission.request_id,
     });
     return json(202, { job: { ...toPublicJob(job), status: "running" } });

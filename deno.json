@@ -1,10 +1,19 @@
 {
   "fmt": {
     "lineWidth": 120,
-    "include": ["supabase/functions/"]
+    "include": [
+      "supabase/functions/"
+    ]
   },
   "lint": {
-    "include": ["supabase/functions/"]
+    "include": [
+      "supabase/functions/"
+    ],
+    "rules": {
+      "exclude": [
+        "no-import-prefix"
+      ]
+    }
   },
   "tasks": {
     "test:functions": "deno test --allow-env --no-prompt supabase/functions/_tests/",

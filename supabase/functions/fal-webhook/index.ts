@@ -78,7 +78,7 @@ Deno.serve(handler("fal-webhook", async (req) => {
     finalizeJob(
       {
         rpc,
-        fal: createFalClient(config.falKey),
+        clientFor: () => createFalClient(config.falKey),
         uploadVideo,
         maxAttempts: config.maxFinalizeAttempts,
       },

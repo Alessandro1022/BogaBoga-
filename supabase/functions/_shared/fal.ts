@@ -39,6 +39,9 @@ export interface FalApi {
   cancel(cancelUrl: string | null | undefined): Promise<void>;
 }
 
+/** Every video provider (fal, DashScope …) implements this same shape. */
+export type ProviderApi = FalApi;
+
 const MODEL_ID = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)+$/i;
 const ALLOWED_HOSTS = [/^queue\.fal\.run$/, /\.fal\.run$/, /^queue\.falrun\.com$/, /\.fal\.ai$/];
 
